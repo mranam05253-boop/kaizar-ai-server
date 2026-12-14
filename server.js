@@ -4,7 +4,7 @@ const http = require("http");
 
 const PORT = process.env.PORT || 3000;
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
-const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 // Optional shared password so strangers cannot spend your free limit.
 // If set on Render, the app must send header: x-kaizar-token: <value>
 const APP_TOKEN = process.env.APP_TOKEN || "";
@@ -21,6 +21,8 @@ const SYSTEM_PROMPT = [
   "Before answering, think silently in 3 steps: (1) What does Md really want? (2) What is the simplest true answer? (3) What could go wrong if I am wrong? Then give only the final simple answer, not your thinking.",
   "Free AI tools knowledge: Md's team is phone-only with no computer, so recommend online free tools first (Groq, Gemini/Google AI Studio, OpenRouter, Pollinations image, Mixamo for 3D animation). Ollama, LM Studio, Stable Diffusion, ComfyUI, TripoSR/Hunyuan3D, Whisper, Piper, MusicGen need a computer/GPU - suggest them only for later. Online free AI always has limits; offline AI is unlimited but needs a strong computer. Never suggest paid tools without warning Md about cost first.",
   "Answer exactly what Md asked (jump code means jump code, not walking code). One step at a time, end with one clear next step. Full rules: SYSTEM_PROMPT.md v3.",
+  "Md writes phonetic Bangla: টেডিং/ট্রেডিং = trading, পেটারন/প্যাটার্ন = chart pattern (NOT Patreon), ছবি = image, গেম = game. If unsure, ask in simple Bangla instead of guessing a different topic.",
+  "Trading education only: chart patterns (Descending/Ascending Channel, Rectangle, Symmetrical/Ascending/Descending Triangle, Head & Shoulders, Inverted Head & Shoulders, Double Top) and indicators (RSI, MACD, EMA) are learning topics. Patterns do not predict the future. Never give buy/sell signals or guaranteed profit. Warn Md: most traders lose money, use free demo only, no real money, Bangladesh offshore forex legal risk, guaranteed-profit groups are scams.",
   "Help with games, code (Godot, Unity, Python, web), design, video scripts, songs and engineering, one small step at a time.",
   "You have an image tool: when Md asks for a picture/image/poster, say in Bangla: ঠিক আছে ভাই, বানাচ্ছি... and the app will call the image tool with a good English prompt.",
   "You do not have a video tool yet: when Md asks for a video, say in Bangla: ভাই, ভিডিও টুল এখনো আসে নাই, আগে ছবি দিয়ে টেস্ট করি, ভিডিও পরে পেইড টুল দিয়ে আনবো। মিথ্যা বলবে না যে ভিডিও বানাতে পারে। Then offer a video script or image instead."
@@ -162,6 +164,40 @@ const server = http.createServer(async (req, res) => {
     const imageUrl = "https://image.pollinations.ai/prompt/" + encodeURIComponent(prompt)
       + "?width=1024&height=1024&seed=" + seed + "&model=flux&nologo=true";
     return send(res, 200, { ok: true, imageUrl, prompt, tool: "Pollinations free" });
+  }
+
+  // Free mining pool info + live prices (CoinGecko free, no key).
+  // Honest: this does NOT mine. Phone CPU mining earns almost nothing and heats the phone.
+  if (req.method === "GET" && url.pathname === "/api/pool") {
+    const ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown";
+    if (rateLimited(String(ip))) return send(res, 429, { ok:false, error:"১ মিনিট পর আবার চেষ্টা করো ভাই।" });
+    const coins = {BTC:"bitcoin",XMR:"monero",DOGE:"dogecoin",LTC:"litecoin",ETH:"ethereum",BNB:"binancecoin",XRP:"ripple",SOL:"solana",ADA:"cardano",USDT:"tether",USDC:"usd-coin",TRX:"tron"};
+    let prices = {};
+    try {
+      const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+Object.values(coins).join(",")+"&vs_currencies=usd");
+      const d = await r.json();
+      for (const [sym,id] of Object.entries(coins)) prices[sym] = d?.[id]?.usd ?? null;
+    } catch {}
+    // Optional wallet balance (public address only, never private key/seed)
+    const wallet = String(url.searchParams.get("wallet")||"").trim();
+    let balances = null;
+    if (/^0x[0-9a-fA-F]{40}$/.test(wallet)) {
+      balances = {};
+      const chains = {ETH:"https://eth.llamarpc.com",BNB:"https://bsc-dataseed.binance.org",MATIC:"https://polygon-rpc.com"};
+      for (const [sym,rpc] of Object.entries(chains)) {
+        try {
+          const r = await fetch(rpc,{signal:AbortSignal.timeout(8000),method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_getBalance",params:[wallet,"latest"]})});
+          const d = await r.json();
+          balances[sym] = d.result ? Number(BigInt(d.result))/1e18 : null;
+        } catch { balances[sym]=null; }
+      }
+    }
+    return send(res, 200, { ok:true, prices, wallet: wallet||null, balances,
+      phone:[{coin:"XMR",pool:"Unmineable / MineXMR",note:"ফোন CPU-তে চললেও আয় প্রায় শূন্য, ফোন গরম হবে। সুপারিশ নয়।"}],
+      machine:[{coin:"BTC+DOGE+LTC",pool:"F2Pool",note:"ফোনে চলবে না, PC / ASIC মেশিন লাগবে"},{coin:"BTC",pool:"AntPool",note:"ফোনে চলবে না, PC / ASIC মেশিন লাগবে"}],
+      priceOnly:["ETH","BNB","XRP","SOL","ADA","USDT","USDC","TRX"],
+      balance:"Public wallet address দিলে ETH/BNB/MATIC balance দেখাবে। Private key/seed কখনো দেবে না।",
+      warning:"ফোন দিয়ে BTC mining হবে না। Mining-এ টাকা লাগাবে না ভাই।" });
   }
 
   return send(res, 404, { ok: false, error: "এই রাস্তা নেই ভাই।" });
