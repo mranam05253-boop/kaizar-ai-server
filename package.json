@@ -1,0 +1,1 @@
+{"description":"Kaizar AI tiny server for Render free tier. Brain: Groq API.","engines":{"node":">=18"},"main":"server.js","name":"kaizar-ai-server","scripts":{"start":"node server.js"},"version":"1.0.0"}
